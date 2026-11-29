@@ -11,6 +11,42 @@ Note: This implementation is a bit over-engineered, as I have been experimenting
 
 * ```tof_imager.launch.py```: This is the launch file that launches ```tof_imager_publisher``` as a lifecycle node, loads its parameters, configures the sensor and then activates it once configured, so the point cloud is published without any further steps. The node can also be started alone and driven with ```ros2 lifecycle```.
 
+### Lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unconfigured
+    Unconfigured --> Inactive: configure (launch file)
+    Inactive --> Active: activate (launch file, on reaching inactive)
+    Active --> Inactive: deactivate
+    Inactive --> Unconfigured: cleanup
+    note right of Inactive
+        configure: validate mode and resolution,
+        init the sensor, set resolution, frequency and mode,
+        check the sensor is alive
+    end note
+    note right of Active
+        activate: start ranging, create the
+        pointcloud publisher and the polling timer
+    end note
+```
+
+A failed `configure` (invalid `mode` or `resolution`, or `Sensor not alive`) returns the transition to failure and the node stays unconfigured. On deactivate the timer and publisher are destroyed and ranging stops, so the sensor idles.
+
+### Each timer tick
+
+```mermaid
+flowchart TD
+    A["timer tick"] --> B{"pointcloud publisher active<br/>and has a subscriber?"}
+    B -- no --> Z["return (I2C bus left alone)"]
+    B -- yes --> C{"check_data_ready()"}
+    C -- "raises" --> R["log error, stop_ranging then start_ranging"] --> Z
+    C -- "no new data" --> Z
+    C -- "ready" --> D["get_ranging_data()"]
+    D --> E["distance_mm to x, y, z<br/>(z = boresight)"]
+    E --> F["publish PointCloud2 on /pointcloud"]
+```
+
 ## Parameters
 
 * ```frame_id```: Parent frame for the Pointcloud2 message (Default: ```tof_frame```). Points are zone centres across the 45° field of view with ```z``` along the sensor's boresight and ```(x, y, z)``` right-handed (the sensor's row order is mirrored into ```x```); orient the frame in the robot's URDF so that ```x``` and ```y``` follow how the sensor is mounted
