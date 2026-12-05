@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: [jazzy, kilted, lyrical]
+        distro: [humble, jazzy, kilted, lyrical]
     container:
       image: ros:${{ matrix.distro }}-ros-base
       # The runner's default resolver failed to look up the Ubuntu mirrors on every job
