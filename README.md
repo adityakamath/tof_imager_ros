@@ -55,6 +55,7 @@ flowchart TD
 * ```ranging_freq```: Ranging frequency, limited to 15Hz for 8x8 and 60Hz for 4x4 (Default: ```15```)
 * ```i2c_bus```: Number of the I2C bus the sensor is on, as in ```/dev/i2c-N``` (Default: ```1```). Use another bus to give the sensor its own pins, e.g. ```dtoverlay=i2c3``` on a Raspberry Pi 4 gives ```/dev/i2c-3```
 * ```fov_deg```: Field of view in degrees, used to place the points (Default: ```45.0```, the VL53L5CX). Set ```60.0``` for the VL53L7CX
+* ```valid_only```: Publish only zones whose target status is valid (5 or 9); the others are set to distance 0, like zones with no target (Default: ```false```). Turning it on also reads the target status from the sensor
 * ```timer_period```: Longest polling period in seconds (Default: ```0.1```). The node polls at least twice per ranging period, so the period used is the smaller of this and half the ranging period
 
 `config/sensor_params.yaml` is keyed `/**/tof_imager`, so it applies to the node in any namespace. For a robot namespaced `robot1`, set `frame_id` to `robot1/tof_frame`.

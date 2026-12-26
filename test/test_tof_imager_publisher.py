@@ -21,6 +21,7 @@ class FakeSensor:
         self.ready = True
         self.ready_error = None
         self.distances = [0] * 64
+        self.statuses = [5] * 64
         self.ranging_data_error = None
         self._i2c_bus = type('Bus', (), {'closed': False, 'close': self._close})()
         FakeSensor.last = self
@@ -59,6 +60,7 @@ class FakeSensor:
             raise self.ranging_data_error
         data = VL53L5CXResultsData(nb_target_per_zone=1)
         data.distance_mm[:len(self.distances)] = self.distances
+        data.target_status[:len(self.statuses)] = self.statuses
         return data
 
 
@@ -116,6 +118,12 @@ class TestConfigure:
             'bus_id', 'disable_ambient_per_spad', 'disable_nb_spads_enabled', 'disable_nb_target_detected',
             'disable_signal_per_spad', 'disable_range_sigma_mm', 'disable_reflectance_percent',
             'disable_target_status', 'disable_motion_indicator'}
+
+    def test_valid_only_also_reads_the_target_status(self, monkeypatch):
+        n = _node(monkeypatch, valid_only=True)
+        n.on_configure(None)
+        assert FakeSensor.last.kwargs['disable_target_status'] is False
+        n.destroy_node()
 
     def test_opens_bus_1_by_default(self, node):
         node.on_configure(None)
@@ -187,6 +195,22 @@ class TestPointCloud:
         n = self._configured(monkeypatch)
         FakeSensor.last.distances = [-5] * 64
         np.testing.assert_array_equal(n.read_sensor(), np.zeros((8, 8, 3), dtype=np.float32))
+        n.destroy_node()
+
+    def test_invalid_zones_are_kept_by_default(self, monkeypatch):
+        n = self._configured(monkeypatch)
+        FakeSensor.last.distances = [1000] * 64
+        FakeSensor.last.statuses = [0] * 64
+        np.testing.assert_allclose(n.read_sensor()[..., 2], 1.0)
+        n.destroy_node()
+
+    def test_valid_only_zeroes_zones_without_a_valid_status(self, monkeypatch):
+        n = self._configured(monkeypatch, valid_only=True)
+        FakeSensor.last.distances = [1000] * 64
+        FakeSensor.last.statuses = [5, 9, 0, 4, 6, 10, 12, 255] * 8
+        buf = n.read_sensor()
+        np.testing.assert_allclose(buf.reshape(64, 3)[:, 2], [1.0, 1.0, 0, 0, 0, 0, 0, 0] * 8)
+        np.testing.assert_array_equal(buf.reshape(64, 3)[2::8], 0)
         n.destroy_node()
 
     def test_x_is_mirrored_and_z_follows_distance(self, monkeypatch):

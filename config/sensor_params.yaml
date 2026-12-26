@@ -7,3 +7,4 @@
         timer_period: 0.1
         i2c_bus: 1 # /dev/i2c-N
         fov_deg: 45.0 # 45.0 for the VL53L5CX, 60.0 for the VL53L7CX
+        valid_only: false # true drops zones whose target status is not valid (5 or 9)
