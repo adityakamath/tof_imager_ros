@@ -91,16 +91,16 @@ def node(monkeypatch):
     n.destroy_node()
 
 
-def _reference_points(distance_mm, res):
+def _reference_points(distance_mm, res, fov_deg=45):
     """The per-pixel loop the vectorized code replaced: x from the row index, y from the column index."""
     out = np.empty((res, res, 3), dtype=np.float32)
-    per_px = np.deg2rad(45) / res
+    per_px = np.deg2rad(fov_deg) / res
     for w in range(res):
         for h in range(res):
             e = max(distance_mm[w][h], 0)
             out[w][h] = [
-                -e * np.sin((w + 0.5) * per_px - np.deg2rad(45) / 2) / 1000,
-                e * np.sin((h + 0.5) * per_px - np.deg2rad(45) / 2) / 1000,
+                -e * np.sin((w + 0.5) * per_px - np.deg2rad(fov_deg) / 2) / 1000,
+                e * np.sin((h + 0.5) * per_px - np.deg2rad(fov_deg) / 2) / 1000,
                 e / 1000,
             ]
     return out
@@ -113,9 +113,19 @@ class TestConfigure:
         kwargs = FakeSensor.last.kwargs
         assert not any(v is False for v in kwargs.values())
         assert set(kwargs) == {
-            'disable_ambient_per_spad', 'disable_nb_spads_enabled', 'disable_nb_target_detected',
+            'bus_id', 'disable_ambient_per_spad', 'disable_nb_spads_enabled', 'disable_nb_target_detected',
             'disable_signal_per_spad', 'disable_range_sigma_mm', 'disable_reflectance_percent',
             'disable_target_status', 'disable_motion_indicator'}
+
+    def test_opens_bus_1_by_default(self, node):
+        node.on_configure(None)
+        assert FakeSensor.last.kwargs['bus_id'] == 1
+
+    def test_opens_the_configured_i2c_bus(self, monkeypatch):
+        n = _node(monkeypatch, i2c_bus=3)
+        n.on_configure(None)
+        assert FakeSensor.last.kwargs['bus_id'] == 3
+        n.destroy_node()
 
     def test_sets_resolution_before_frequency_and_does_not_start_ranging(self, node):
         node.on_configure(None)
@@ -163,6 +173,14 @@ class TestPointCloud:
         buf = n.read_sensor()
         assert buf.shape == (4, 4, 3)
         np.testing.assert_allclose(buf, _reference_points(distances.reshape(4, 4), 4), atol=1e-5)
+        n.destroy_node()
+
+    def test_matches_the_per_pixel_reference_with_a_60_degree_fov(self, monkeypatch):
+        n = self._configured(monkeypatch, fov_deg=60.0)
+        distances = np.random.default_rng(2).integers(0, 4000, 64)
+        FakeSensor.last.distances = list(distances)
+        buf = n.read_sensor()
+        np.testing.assert_allclose(buf, _reference_points(distances.reshape(8, 8), 8, fov_deg=60), atol=1e-5)
         n.destroy_node()
 
     def test_negative_distances_are_clamped_to_zero(self, monkeypatch):

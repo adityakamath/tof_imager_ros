@@ -59,6 +59,8 @@ class ToFImagerPublisher(Node):
                 ('mode', 1), # 1 is continuous, 3 is autonomous
                 ('ranging_freq', 15),
                 ('timer_period', 0.1),
+                ('i2c_bus', 1),  # /dev/i2c-N
+                ('fov_deg', 45.0),  # 45 for the VL53L5CX, 60 for the VL53L7CX
             ]
         )
 
@@ -66,6 +68,8 @@ class ToFImagerPublisher(Node):
         self.mode = self.get_parameter('mode').value
         self.freq = self.get_parameter('ranging_freq').value
         self.frame_id = self.get_parameter('frame_id').value
+        self.i2c_bus = self.get_parameter('i2c_bus').value
+        self.fov = self.get_parameter('fov_deg').value
         self.sensor = None
         self._ranging = False
         self._rays = None
@@ -77,10 +81,10 @@ class ToFImagerPublisher(Node):
         self.get_logger().info('Initialized')
 
     def _build_rays(self):
-        """Per-zone x/y factors, computed once. Zone centres across the 45 degree FOV; pixel rows run
-        toward the sensor's left, so x is negated (right-handed frame, z along the boresight)."""
-        per_px = np.deg2rad(45) / self.res
-        angles = (np.arange(self.res) + 0.5)*per_px - np.deg2rad(45)/2
+        """Per-zone x/y factors, computed once. Zone centres across the fov_deg field of view; pixel rows
+        run toward the sensor's left, so x is negated (right-handed frame, z along the boresight)."""
+        per_px = np.deg2rad(self.fov) / self.res
+        angles = (np.arange(self.res) + 0.5)*per_px - np.deg2rad(self.fov)/2
         sin = np.sin(angles).astype(np.float32)/1000
         self._rays = (-sin[:, None], sin[None, :])
 
@@ -147,6 +151,7 @@ class ToFImagerPublisher(Node):
 
         # Only distance is published: dropping the other outputs shrinks every frame's I2C read and parse
         self.sensor = ToFImager(
+            bus_id=self.i2c_bus,
             disable_ambient_per_spad=True, disable_nb_spads_enabled=True, disable_nb_target_detected=True,
             disable_signal_per_spad=True, disable_range_sigma_mm=True, disable_reflectance_percent=True,
             disable_target_status=True, disable_motion_indicator=True)
