@@ -30,6 +30,8 @@ from vl53l5cx.vl53l5cx import VL53L5CX, VL53L5CXResultsData as ToFImagerResults
 # Bytes per I2C write: the library's 4 KiB writes hold a 400 kHz bus for about 90 ms during the firmware upload
 WRITE_CHUNK_BYTES = 256
 WRITE_PAUSE_S = 0.001
+# Target status values the ST driver documents as a valid range
+VALID_TARGET_STATUS = (5, 9)
 
 
 class ToFImager(VL53L5CX):
@@ -59,6 +61,9 @@ class ToFImagerPublisher(Node):
                 ('mode', 1), # 1 is continuous, 3 is autonomous
                 ('ranging_freq', 15),
                 ('timer_period', 0.1),
+                ('i2c_bus', 1),  # /dev/i2c-N
+                ('fov_deg', 45.0),  # 45 for the VL53L5CX, 60 for the VL53L7CX
+                ('valid_only', False),  # drop zones whose target status is not valid (5 or 9)
             ]
         )
 
@@ -66,6 +71,9 @@ class ToFImagerPublisher(Node):
         self.mode = self.get_parameter('mode').value
         self.freq = self.get_parameter('ranging_freq').value
         self.frame_id = self.get_parameter('frame_id').value
+        self.i2c_bus = self.get_parameter('i2c_bus').value
+        self.fov = self.get_parameter('fov_deg').value
+        self.valid_only = self.get_parameter('valid_only').value
         self.sensor = None
         self._ranging = False
         self._rays = None
@@ -77,10 +85,10 @@ class ToFImagerPublisher(Node):
         self.get_logger().info('Initialized')
 
     def _build_rays(self):
-        """Per-zone x/y factors, computed once. Zone centres across the 45 degree FOV; pixel rows run
-        toward the sensor's left, so x is negated (right-handed frame, z along the boresight)."""
-        per_px = np.deg2rad(45) / self.res
-        angles = (np.arange(self.res) + 0.5)*per_px - np.deg2rad(45)/2
+        """Per-zone x/y factors, computed once. Zone centres across the fov_deg field of view; pixel rows
+        run toward the sensor's left, so x is negated (right-handed frame, z along the boresight)."""
+        per_px = np.deg2rad(self.fov) / self.res
+        angles = (np.arange(self.res) + 0.5)*per_px - np.deg2rad(self.fov)/2
         sin = np.sin(angles).astype(np.float32)/1000
         self._rays = (-sin[:, None], sin[None, :])
 
@@ -109,6 +117,9 @@ class ToFImagerPublisher(Node):
 
         distance_mm = np.asarray(data.distance_mm[:self.res*self.res], dtype=np.float32).reshape(self.res, self.res)
         np.maximum(distance_mm, 0, out=distance_mm)
+        if self.valid_only:
+            status = np.asarray(data.target_status[:self.res*self.res]).reshape(self.res, self.res)
+            distance_mm[~np.isin(status, VALID_TARGET_STATUS)] = 0
         sx, sy = self._rays
         buf = np.empty((self.res, self.res, 3), dtype=np.float32)
         buf[..., 0] = distance_mm*sx
@@ -145,11 +156,13 @@ class ToFImagerPublisher(Node):
             self.get_logger().info('Configuration Failure: Invalid resolution')
             return TransitionCallbackReturn.FAILURE
 
-        # Only distance is published: dropping the other outputs shrinks every frame's I2C read and parse
+        # Only distance (and the target status, with valid_only) is read: dropping the other outputs
+        # shrinks every frame's I2C read and parse
         self.sensor = ToFImager(
+            bus_id=self.i2c_bus,
             disable_ambient_per_spad=True, disable_nb_spads_enabled=True, disable_nb_target_detected=True,
             disable_signal_per_spad=True, disable_range_sigma_mm=True, disable_reflectance_percent=True,
-            disable_target_status=True, disable_motion_indicator=True)
+            disable_target_status=not self.valid_only, disable_motion_indicator=True)
         self.sensor.init()
         self.sensor.set_resolution(self.res*self.res)
 

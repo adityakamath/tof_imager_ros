@@ -1,7 +1,7 @@
 # tof_imager_ros
 ![](https://img.shields.io/badge/ROS%202%20Humble-Ubuntu%2022.04-blue) ![](https://img.shields.io/badge/ROS%202%20Jazzy-Ubuntu%2024.04-blue) ![](https://img.shields.io/badge/ROS%202%20Kilted-Ubuntu%2024.04-blue) ![](https://img.shields.io/badge/ROS%202%20Lyrical-Ubuntu%2026.04-blue) ![CI](https://github.com/adityakamath/tof_imager_ros/actions/workflows/ci.yml/badge.svg) ![GitHub License](https://img.shields.io/github/license/adityakamath/tof_imager_ros)
 
-ROS 2 package for the [VL53L5CX](https://www.sparkfun.com/products/18642) and [VL53L7CX](https://www.pololu.com/product/3418/resources) ToF (8x8 Array) Imager. The same implementation works for both sensors without any additional configuration.
+ROS 2 package for the [VL53L5CX](https://www.sparkfun.com/products/18642) and [VL53L7CX](https://www.pololu.com/product/3418/resources) ToF (8x8 Array) Imager. The same implementation works for both sensors; for the VL53L7CX, set ```fov_deg``` to ```60.0```.
 
 Note: This implementation is a bit over-engineered, as I have been experimenting with ROS 2 [managed/lifecycle](https://design.ros2.org/articles/node_lifecycle.html) nodes using Python.
 
@@ -49,10 +49,13 @@ flowchart TD
 
 ## Parameters
 
-* ```frame_id```: Parent frame for the Pointcloud2 message (Default: ```tof_frame```). Points are zone centres across the 45° field of view with ```z``` along the sensor's boresight and ```(x, y, z)``` right-handed (the sensor's row order is mirrored into ```x```); orient the frame in the robot's URDF so that ```x``` and ```y``` follow how the sensor is mounted
+* ```frame_id```: Parent frame for the Pointcloud2 message (Default: ```tof_frame```). Points are zone centres across the ```fov_deg``` field of view with ```z``` along the sensor's boresight and ```(x, y, z)``` right-handed (the sensor's row order is mirrored into ```x```); orient the frame in the robot's URDF so that ```x``` and ```y``` follow how the sensor is mounted
 * ```resolution```: 4 for 4x4 OR 8 for 8x8 (Default: ```8```)
 * ```mode```: 1 for Continuous mode OR 3 for Autonomous mode (Default: ```1```)
 * ```ranging_freq```: Ranging frequency, limited to 15Hz for 8x8 and 60Hz for 4x4 (Default: ```15```)
+* ```i2c_bus```: Number of the I2C bus the sensor is on, as in ```/dev/i2c-N``` (Default: ```1```). Use another bus to give the sensor its own pins, e.g. ```dtoverlay=i2c3``` on a Raspberry Pi 4 gives ```/dev/i2c-3```
+* ```fov_deg```: Field of view in degrees, used to place the points (Default: ```45.0```, the VL53L5CX). Set ```60.0``` for the VL53L7CX
+* ```valid_only```: Publish only zones whose target status is valid (5 or 9); the others are set to distance 0, like zones with no target (Default: ```false```). Turning it on also reads the target status from the sensor
 * ```timer_period```: Longest polling period in seconds (Default: ```0.1```). The node polls at least twice per ranging period, so the period used is the smaller of this and half the ranging period
 
 `config/sensor_params.yaml` is keyed `/**/tof_imager`, so it applies to the node in any namespace. For a robot namespaced `robot1`, set `frame_id` to `robot1/tof_frame`.
